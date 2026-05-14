@@ -116,6 +116,68 @@
               </div>
             </div>
           </div>
+
+          <div id="attendance-checkin-section" class="bg-white border-2 border-pct-navy rounded-xl p-5 shadow-lg">
+            <h2 class="text-lg font-semibold mb-2 text-pct-navy text-center">Attendance Check-In</h2>
+            <p class="text-xs text-gray-600 mb-4 text-center">
+              Enter your University of Illinois Urbana-Champaign information to submit attendance.
+            </p>
+            <form id="attendance-checkin-form" class="space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="attendance-first-name" class="block text-xs font-semibold text-gray-700 mb-1">First name</label>
+                  <input
+                    id="attendance-first-name"
+                    type="text"
+                    autocomplete="given-name"
+                    class="w-full rounded-md bg-white border-2 border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pct-navy focus:border-pct-navy text-black"
+                    required
+                  />
+                </div>
+                <div>
+                  <label for="attendance-last-name" class="block text-xs font-semibold text-gray-700 mb-1">Last name</label>
+                  <input
+                    id="attendance-last-name"
+                    type="text"
+                    autocomplete="family-name"
+                    class="w-full rounded-md bg-white border-2 border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pct-navy focus:border-pct-navy text-black"
+                    required
+                  />
+                </div>
+                <div>
+                  <label for="attendance-date" class="block text-xs font-semibold text-gray-700 mb-1">Attendance date</label>
+                  <input
+                    id="attendance-date"
+                    type="date"
+                    class="w-full rounded-md bg-white border-2 border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pct-navy focus:border-pct-navy text-black"
+                    required
+                  />
+                </div>
+                <div>
+                  <label for="attendance-uin" class="block text-xs font-semibold text-gray-700 mb-1">UIN</label>
+                  <input
+                    id="attendance-uin"
+                    type="text"
+                    inputmode="numeric"
+                    pattern="[0-9]{9}"
+                    maxlength="9"
+                    autocomplete="off"
+                    placeholder="9-digit UIN"
+                    class="w-full rounded-md bg-white border-2 border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pct-navy focus:border-pct-navy text-black"
+                    required
+                  />
+                </div>
+              </div>
+              <button
+                id="attendance-checkin-submit"
+                type="submit"
+                class="w-full inline-flex justify-center items-center rounded-md bg-pct-navy hover:bg-pct-navy-dark px-4 py-2 text-sm font-semibold text-white"
+              >
+                Submit Attendance
+              </button>
+              <p id="attendance-checkin-message" class="hidden text-xs"></p>
+            </form>
+          </div>
         </section>
 
         <!-- Right: admin panels -->
@@ -319,6 +381,26 @@
                     Save event & attendance
                   </button>
                 </form>
+              </div>
+
+              <!-- Direct attendance submissions (level 1+) -->
+              <div id="direct-attendance-panel" class="hidden space-y-2">
+                <div class="flex items-center justify-between gap-3">
+                  <div>
+                    <h3 class="font-semibold text-black">Direct attendance submissions</h3>
+                    <p class="text-xs text-gray-600">Recent check-ins from the dashboard form.</p>
+                  </div>
+                  <button
+                    id="refresh-attendance-submissions"
+                    type="button"
+                    class="inline-flex justify-center items-center rounded-md bg-white border-2 border-pct-navy hover:bg-gray-50 px-3 py-1.5 text-xs font-semibold text-pct-navy"
+                  >
+                    Refresh
+                  </button>
+                </div>
+                <div id="attendance-submissions-list" class="border-2 border-gray-300 rounded-lg bg-gray-50 max-h-60 overflow-y-auto">
+                  <div class="px-3 py-2 text-xs text-gray-600">No submissions loaded yet.</div>
+                </div>
               </div>
 
               <!-- Reset semester (level 3 VP Comms only) -->
@@ -528,6 +610,55 @@
         return data;
       }
 
+      function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+          '&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          '"': '&quot;',
+          "'": '&#39;',
+        }[char]));
+      }
+
+      function todayDateValue() {
+        const today = new Date();
+        const offsetDate = new Date(today.getTime() - today.getTimezoneOffset() * 60000);
+        return offsetDate.toISOString().slice(0, 10);
+      }
+
+      function splitName(fullName) {
+        const parts = String(fullName || '').trim().split(/\s+/).filter(Boolean);
+        if (parts.length === 0) return { firstName: '', lastName: '' };
+        if (parts.length === 1) return { firstName: parts[0], lastName: '' };
+        return {
+          firstName: parts[0],
+          lastName: parts.slice(1).join(' '),
+        };
+      }
+
+      function setAttendanceCheckInMessage(message, type = 'info') {
+        if (!attendanceCheckInMessage) return;
+        attendanceCheckInMessage.textContent = message;
+        attendanceCheckInMessage.classList.remove('hidden', 'text-red-600', 'text-emerald-700', 'text-gray-600');
+        if (type === 'error') attendanceCheckInMessage.classList.add('text-red-600');
+        else if (type === 'success') attendanceCheckInMessage.classList.add('text-emerald-700');
+        else attendanceCheckInMessage.classList.add('text-gray-600');
+      }
+
+      function setAttendanceCheckInDefaults(user) {
+        const firstNameInput = document.getElementById('attendance-first-name');
+        const lastNameInput = document.getElementById('attendance-last-name');
+        const dateInput = document.getElementById('attendance-date');
+        if (!firstNameInput || !lastNameInput || !dateInput) return;
+
+        if (user) {
+          const { firstName, lastName } = splitName(user.name);
+          if (!firstNameInput.value) firstNameInput.value = firstName;
+          if (!lastNameInput.value) lastNameInput.value = lastName;
+        }
+        if (!dateInput.value) dateInput.value = todayDateValue();
+      }
+
       const loginForm = document.getElementById('login-form');
       const loginPage = document.getElementById('login-page');
       const dashboard = document.getElementById('dashboard');
@@ -539,10 +670,16 @@
         console.error('create-user-form not found!');
       }
       const createEventForm = document.getElementById('create-event-form-popup');
+      const attendanceCheckInForm = document.getElementById('attendance-checkin-form');
+      const attendanceCheckInSubmit = document.getElementById('attendance-checkin-submit');
+      const attendanceCheckInMessage = document.getElementById('attendance-checkin-message');
       const userInfoEl = document.getElementById('user-info');
       const adminRoleLabel = document.getElementById('admin-role-label');
       const addMemberPanel = document.getElementById('add-member-panel');
       const attendancePanel = document.getElementById('attendance-panel');
+      const directAttendancePanel = document.getElementById('direct-attendance-panel');
+      const attendanceSubmissionsList = document.getElementById('attendance-submissions-list');
+      const refreshAttendanceSubmissionsBtn = document.getElementById('refresh-attendance-submissions');
       const resetPanel = document.getElementById('reset-panel');
       const attendanceUsers = document.getElementById('attendance-users');
       const resetBtn = document.getElementById('reset-btn');
@@ -568,11 +705,13 @@
       const attendancePopupTitle = document.getElementById('attendance-popup-title');
       const saveEventBtn = document.getElementById('save-event-btn');
       
+      let currentUser = null;
       let editingEventId = null; // Track which event is being edited
 
       async function refreshMe() {
         try {
           const { user } = await api('/api/me');
+          currentUser = user;
           // User is logged in - show dashboard
           userInfoEl.textContent = user ? user.name + ' (' + (user.email || user.username) + ')' : '';
           logoutBtn.classList.remove('hidden');
@@ -586,8 +725,10 @@
           } else {
             clearPoints();
           }
+          setAttendanceCheckInDefaults(user);
           updateAdminUI(user);
         } catch {
+          currentUser = null;
           // User is not logged in - show login page
           userInfoEl.textContent = 'Not signed in';
           logoutBtn.classList.add('hidden');
@@ -626,6 +767,7 @@
           adminRoleLabel.textContent = 'Signed out';
           addMemberPanel.classList.add('hidden');
           attendancePanel.classList.add('hidden');
+          directAttendancePanel.classList.add('hidden');
           resetPanel.classList.add('hidden');
           vpcommsActions.classList.add('hidden');
           leadershipActions.classList.add('hidden');
@@ -671,6 +813,10 @@
           loadResetPasswordDropdown();
         }
         attendancePanel.classList.add('hidden'); // Always hidden, using popup instead
+        directAttendancePanel.classList.toggle('hidden', role < 1);
+        if (role >= 1) {
+          loadAttendanceSubmissions();
+        }
         resetPanel.classList.toggle('hidden', role < 3);
         
         // Hide "My Points" section for level 1+ members
@@ -927,6 +1073,117 @@
           showToast(e.message, 'error');
         }
       });
+
+      attendanceCheckInForm?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const firstName = document.getElementById('attendance-first-name').value.trim();
+        const lastName = document.getElementById('attendance-last-name').value.trim();
+        const attendanceDate = document.getElementById('attendance-date').value;
+        const uin = document.getElementById('attendance-uin').value.replace(/\D/g, '');
+
+        if (!firstName || !lastName || !attendanceDate || !uin) {
+          setAttendanceCheckInMessage('First name, last name, date, and UIN are required.', 'error');
+          return;
+        }
+        if (!/^\d{9}$/.test(uin)) {
+          setAttendanceCheckInMessage('UIN must be exactly 9 digits.', 'error');
+          return;
+        }
+
+        attendanceCheckInSubmit.disabled = true;
+        attendanceCheckInSubmit.textContent = 'Submitting...';
+
+        try {
+          await api('/api/attendance-check-ins', {
+            method: 'POST',
+            body: JSON.stringify({ firstName, lastName, attendanceDate, uin }),
+          });
+          showToast('Attendance submitted', 'success');
+          setAttendanceCheckInMessage('Attendance submitted successfully.', 'success');
+          attendanceCheckInForm.reset();
+          setAttendanceCheckInDefaults(currentUser);
+
+          if (currentUser && currentUser.role_level >= 1) {
+            await loadAttendanceSubmissions();
+          }
+        } catch (e) {
+          setAttendanceCheckInMessage(e.message || 'Failed to submit attendance.', 'error');
+          showToast(e.message || 'Failed to submit attendance', 'error');
+        } finally {
+          attendanceCheckInSubmit.disabled = false;
+          attendanceCheckInSubmit.textContent = 'Submit Attendance';
+        }
+      });
+
+      refreshAttendanceSubmissionsBtn?.addEventListener('click', () => {
+        loadAttendanceSubmissions();
+      });
+
+      function formatDateOnly(dateValue) {
+        const date = new Date(`${dateValue}T00:00:00`);
+        if (Number.isNaN(date.getTime())) return dateValue;
+        return date.toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        });
+      }
+
+      function formatDateTime(dateValue) {
+        const date = new Date(dateValue);
+        if (Number.isNaN(date.getTime())) return dateValue;
+        return date.toLocaleString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+        });
+      }
+
+      async function loadAttendanceSubmissions() {
+        if (!attendanceSubmissionsList || directAttendancePanel.classList.contains('hidden')) return;
+        attendanceSubmissionsList.innerHTML =
+          '<div class="px-3 py-2 text-xs text-gray-600">Loading submissions...</div>';
+
+        try {
+          const { submissions } = await api('/api/attendance-check-ins?limit=25');
+          if (!submissions || submissions.length === 0) {
+            attendanceSubmissionsList.innerHTML =
+              '<div class="px-3 py-2 text-xs text-gray-600">No direct attendance submissions yet.</div>';
+            return;
+          }
+
+          attendanceSubmissionsList.innerHTML = submissions
+            .map((submission) => {
+              const fullName = `${submission.first_name} ${submission.last_name}`.trim();
+              const submittedBy = submission.submitted_by_name
+                ? `<div class="text-[11px] text-gray-500">Logged in as ${escapeHtml(submission.submitted_by_name)}</div>`
+                : '';
+
+              return `
+                <div class="px-3 py-2 border-b border-gray-300 last:border-b-0 bg-white">
+                  <div class="flex items-start justify-between gap-3">
+                    <div>
+                      <div class="text-sm font-semibold text-pct-navy">${escapeHtml(fullName)}</div>
+                      <div class="text-xs text-gray-600">UIN: ${escapeHtml(submission.uin)}</div>
+                      ${submittedBy}
+                    </div>
+                    <div class="text-right text-xs text-gray-600">
+                      <div>${escapeHtml(formatDateOnly(submission.attendance_date))}</div>
+                      <div class="text-[11px]">${escapeHtml(formatDateTime(submission.created_at))}</div>
+                    </div>
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
+        } catch (e) {
+          attendanceSubmissionsList.innerHTML =
+            '<div class="px-3 py-2 text-xs text-red-600">Failed to load submissions: ' + escapeHtml(e.message) + '</div>';
+        }
+      }
 
       // VP Comms actions (open/close and dropdown load are handled below)
 
