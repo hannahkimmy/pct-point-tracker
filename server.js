@@ -51,6 +51,18 @@ function authRequired(req, res, next) {
   }
 }
 
+function optionalAuth(req, res, next) {
+  const token = req.cookies[JWT_COOKIE_NAME];
+  if (!token) return next();
+
+  try {
+    req.user = jwt.verify(token, JWT_SECRET);
+  } catch (e) {
+    req.user = null;
+  }
+  next();
+}
+
 function requireRole(minRole) {
   return (req, res, next) => {
     console.log('requireRole check:', { 
@@ -63,6 +75,43 @@ function requireRole(minRole) {
       return res.status(403).json({ error: 'Insufficient permissions' });
     }
     next();
+  };
+}
+
+function normalizeAttendanceSubmission(body) {
+  const firstName = String(body.firstName || '').trim();
+  const lastName = String(body.lastName || '').trim();
+  const uin = String(body.uin || '').replace(/\D/g, '');
+  const attendanceDate = String(body.attendanceDate || '').trim();
+
+  if (!firstName || !lastName || !attendanceDate || !uin) {
+    return { error: 'First name, last name, date, and UIN are required' };
+  }
+  if (firstName.length > 80 || lastName.length > 80) {
+    return { error: 'First and last name must each be 80 characters or fewer' };
+  }
+  if (!/^\d{9}$/.test(uin)) {
+    return { error: 'UIN must be exactly 9 digits' };
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(attendanceDate)) {
+    return { error: 'Date must be in YYYY-MM-DD format' };
+  }
+
+  const parsedDate = new Date(`${attendanceDate}T00:00:00.000Z`);
+  const isValidDate =
+    !Number.isNaN(parsedDate.getTime()) &&
+    parsedDate.toISOString().slice(0, 10) === attendanceDate;
+  if (!isValidDate) {
+    return { error: 'Date must be a valid calendar date' };
+  }
+
+  return {
+    submission: {
+      first_name: firstName,
+      last_name: lastName,
+      uin,
+      attendance_date: attendanceDate,
+    },
   };
 }
 
@@ -454,6 +503,37 @@ app.delete('/api/events/:id', authRequired, requireRole(1), (req, res) => {
   db.deleteEvent(eventId);
 
   res.json({ ok: true });
+});
+
+// Direct attendance check-in form. Login is optional so members can submit quickly
+// from the dashboard; when a user is logged in we keep that link for audit context.
+app.post('/api/attendance-check-ins', optionalAuth, (req, res) => {
+  const { error, submission } = normalizeAttendanceSubmission(req.body);
+  if (error) {
+    return res.status(400).json({ error });
+  }
+
+  try {
+    const id = db.insertAttendanceSubmission({
+      ...submission,
+      submitted_by: req.user?.id ?? null,
+    });
+    const savedSubmission = db.fetchAttendanceSubmission(id);
+    res.status(201).json({ submission: savedSubmission });
+  } catch (e) {
+    console.error('Failed to save attendance check-in:', e);
+    res.status(500).json({ error: 'Failed to save attendance check-in' });
+  }
+});
+
+// Leadership can review recent direct check-ins from the dashboard.
+app.get('/api/attendance-check-ins', authRequired, requireRole(1), (req, res) => {
+  const requestedLimit = Number(req.query.limit);
+  const limit = Number.isFinite(requestedLimit)
+    ? Math.min(Math.max(Math.floor(requestedLimit), 1), 200)
+    : 50;
+  const submissions = db.fetchRecentAttendanceSubmissions(limit);
+  res.json({ submissions });
 });
 
 // --- Points & summaries ---

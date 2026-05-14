@@ -119,6 +119,19 @@ function initSchema() {
     );
   `);
 
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS attendance_submissions (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      first_name       TEXT NOT NULL,
+      last_name        TEXT NOT NULL,
+      uin              TEXT NOT NULL,
+      attendance_date  DATE NOT NULL,
+      submitted_by     INTEGER,
+      created_at       DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (submitted_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+  `);
+
 }
 
 initSchema();
@@ -326,6 +339,47 @@ function insertOneAttendance(user_id, event_id, status) {
 
 function deleteAttendanceByEventId(eventId) {
   db.prepare('DELETE FROM attendance WHERE event_id = ?').run(eventId);
+}
+
+function insertAttendanceSubmission({
+  first_name,
+  last_name,
+  uin,
+  attendance_date,
+  submitted_by,
+}) {
+  const info = db
+    .prepare(
+      `INSERT INTO attendance_submissions (first_name, last_name, uin, attendance_date, submitted_by)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+    .run(first_name, last_name, uin, attendance_date, submitted_by ?? null);
+  return info.lastInsertRowid;
+}
+
+function fetchAttendanceSubmission(id) {
+  return db
+    .prepare(
+      `SELECT s.id, s.first_name, s.last_name, s.uin, s.attendance_date, s.created_at,
+              s.submitted_by, u.name AS submitted_by_name
+       FROM attendance_submissions s
+       LEFT JOIN users u ON u.id = s.submitted_by
+       WHERE s.id = ?`
+    )
+    .get(id);
+}
+
+function fetchRecentAttendanceSubmissions(limit) {
+  return db
+    .prepare(
+      `SELECT s.id, s.first_name, s.last_name, s.uin, s.attendance_date, s.created_at,
+              s.submitted_by, u.name AS submitted_by_name
+       FROM attendance_submissions s
+       LEFT JOIN users u ON u.id = s.submitted_by
+       ORDER BY s.created_at DESC, s.id DESC
+       LIMIT ?`
+    )
+    .all(limit);
 }
 
 // -----------------------------------------------------------------------------
@@ -557,6 +611,9 @@ Object.assign(db, {
   fetchAttendanceByEventId,
   insertOneAttendance,
   deleteAttendanceByEventId,
+  insertAttendanceSubmission,
+  fetchAttendanceSubmission,
+  fetchRecentAttendanceSubmissions,
   fetchPointsSummaryByUserId,
   getCounts,
   countEvents,
